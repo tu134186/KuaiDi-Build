@@ -1,0 +1,67 @@
+name: 编译取件 KuaiDi
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'kuaidi/**'
+      - 'build.sh'
+      - '.github/workflows/build.yml'
+
+env:
+  APP_VERSION: "3.3"
+  APP_BUILD: "23"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: 1. 读取仓库
+        uses: actions/checkout@v4
+
+      - name: 2. 安装工具
+        run: |
+          set -e
+          xcodebuild -version
+          brew install xcodegen ldid dpkg
+
+      - name: 3. 校验版本号一致
+        run: |
+          set -e
+          grep -q "MARKETING_VERSION: \"$APP_VERSION\"" kuaidi/project.yml \
+            || { echo "❌ project.yml 版本不是 $APP_VERSION"; grep -n MARKETING_VERSION kuaidi/project.yml; exit 1; }
+          grep -q "CURRENT_PROJECT_VERSION: \"$APP_BUILD\"" kuaidi/project.yml \
+            || { echo "❌ build 号不是 $APP_BUILD"; grep -n CURRENT_PROJECT_VERSION kuaidi/project.yml; exit 1; }
+          grep -q "^Version: $APP_VERSION" kuaidi/deb/control \
+            || { echo "❌ deb/control 版本不是 $APP_VERSION"; grep -n '^Version:' kuaidi/deb/control; exit 1; }
+          echo "✅ 版本 $APP_VERSION ($APP_BUILD) 三处一致"
+
+      - name: 4. 构建（App + 小组件 + 守护进程 + 签名 + 打 deb）
+        run: |
+          set -e
+          chmod +x build.sh
+          set -o pipefail
+          ./build.sh 2>&1 | tee build.log
+
+      - name: 5. 校验产物
+        run: |
+          set -e
+          APP="kuaidi/prod/KuaiDi.app"
+          test -d "$APP" || { echo "❌ 没有 KuaiDi.app"; exit 1; }
+          ldid -e "$APP/KuaiDi" | grep -q platform-application \
+            || { echo "❌ App 缺 platform-application"; exit 1; }
+          ldid -e kuaidi/prod/KuaiDiDaemon | grep -q platform-application \
+            || { echo "❌ 守护进程缺 platform-application"; exit 1; }
+          dpkg-deb -f kuaidi/out/kuaidi-daemon.deb Version
+          ls -lh kuaidi/out
+
+      - name: 6. 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: KuaiDi-v${{ env.APP_VERSION }}
+          path: |
+            kuaidi/out/KuaiDi.ipa
+            kuaidi/out/kuaidi-daemon.deb
+            build.log
+          if-no-files-found: error
