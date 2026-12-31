@@ -1,6 +1,28 @@
 import WidgetKit
 import SwiftUI
 
+/// 承运商品牌色（与 App 内 Theme.carrierColor 保持一致）
+func widgetCarrierColor(_ carrier: String) -> Color {
+    switch carrier {
+    case "中通": return Color(red: 0.85, green: 0.16, blue: 0.16)
+    case "圆通": return Color(red: 0.45, green: 0.20, blue: 0.65)
+    case "申通": return Color(red: 0.90, green: 0.45, blue: 0.05)
+    case "韵达": return Color(red: 0.85, green: 0.65, blue: 0.05)
+    case "顺丰": return Color(red: 0.12, green: 0.12, blue: 0.14)
+    case "京东": return Color(red: 0.85, green: 0.10, blue: 0.12)
+    case "菜鸟": return Color(red: 0.05, green: 0.45, blue: 0.95)
+    case "丰巢": return Color(red: 0.00, green: 0.65, blue: 0.45)
+    case "极兔": return Color(red: 0.95, green: 0.30, blue: 0.25)
+    case "邮政", "EMS": return Color(red: 0.00, green: 0.50, blue: 0.30)
+    case "德邦": return Color(red: 0.00, green: 0.35, blue: 0.65)
+    case "拼多多", "多多买菜": return Color(red: 0.90, green: 0.15, blue: 0.20)
+    case "天猫", "淘宝": return Color(red: 0.95, green: 0.35, blue: 0.05)
+    case "美团": return Color(red: 0.95, green: 0.75, blue: 0.00)
+    case "盒马": return Color(red: 0.05, green: 0.55, blue: 0.85)
+    default: return .blue
+    }
+}
+
 struct Entry: TimelineEntry {
     let date: Date
     let items: [Package]
@@ -77,36 +99,40 @@ struct MediumView: View {
             }
 
             HStack(spacing: 14) {
-                // 左：总数
+                // 左：总数（渐变面板）
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(entry.items.count)")
-                            .font(.system(size: 44, weight: .heavy, design: .rounded))
-                            .foregroundColor(.primary)
+                            .font(.system(size: 40, weight: .heavy, design: .rounded))
+                            .foregroundColor(.white)
                             .minimumScaleFactor(0.7)
                             .lineLimit(1)
                         Text("件")
                             .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.white.opacity(0.85))
                     }
                     Text("\(sites) 个驿站")
                         .font(.system(size: 9.5))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(.white.opacity(0.85))
                     if stale > 0 {
                         HStack(spacing: 4) {
                             Circle().fill(Color.orange).frame(width: 5, height: 5)
                             Text("\(stale) 件滞留")
-                                .font(.system(size: 9.5))
-                                .foregroundColor(.secondary)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(.white)
                         }
                     }
                 }
-                .frame(width: 84, alignment: .leading)
-
-                Rectangle()
-                    .fill(Color.primary.opacity(0.07))
-                    .frame(width: 1)
-                    .padding(.vertical, 2)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(width: 92, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color(red: 0.04, green: 0.42, blue: 0.95),
+                                     Color(red: 0.35, green: 0.25, blue: 0.90)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                )
 
                 // 右：最近两件
                 if entry.items.isEmpty {
@@ -158,7 +184,7 @@ struct MediumView: View {
     private func row(_ p: Package) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(p.isStale ? Color.orange : Color.blue)
+                .fill(p.isStale ? Color.orange : widgetCarrierColor(p.carrier))
                 .frame(width: 3, height: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(p.code)
@@ -167,10 +193,15 @@ struct MediumView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Text("\(p.carrier) · \(p.site)")
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(p.carrier)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(widgetCarrierColor(p.carrier))
+                    Text(p.site)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             Text(shortStay(p.arrivedAt))

@@ -13,7 +13,7 @@ func crumb(_ msg: String) {
     var paths = ["/var/mobile/Library/KuaiDi/launch.log"]
     try? FileManager.default.createDirectory(atPath: "/var/mobile/Library/KuaiDi",
                                              withIntermediateDirectories: true,
-                                             attributes: [.posixPermissions: 0o777])
+                                             attributes: [.posixPermissions: 0o700])
     if let t = ProcessInfo.processInfo.environment["TMPDIR"] { paths.append(t + "/launch.log") }
     paths.append(NSTemporaryDirectory() + "launch.log")
 

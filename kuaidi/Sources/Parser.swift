@@ -19,16 +19,29 @@ enum Parser {
     ]
 
     private static let keywords = ["快递", "包裹", "快件", "取件", "取货", "驿站",
-                                   "快递柜", "代收", "签收", "投递", "提货", "邮件"]
+                                   "快递柜", "智能柜", "丰巢", "开柜", "代收", "签收", "投递", "提货", "邮件"]
 
-    // 取件码形态：1~2 位数字开头，后面 1~3 段 -数字
-    private static let codeGroup = "[0-9]{1,2}(?:-[0-9]{1,4}){1,3}"
+    // 取件码形态：1~3 位数字开头，后面 1~3 段 -数字（如 3-6-8800、12-3-4567）
+    private static let codeGroup = "[0-9]{1,3}(?:-[0-9]{1,4}){1,3}"
+    // 纯数字码（丰巢/京东柜/顺丰柜 4~8 位），前后不能再连数字，防截取电话/单号片段
+    private static let digitGroup = "(?<![0-9])([0-9]{4,8})(?![0-9])"
+    // 字母数字码（如 A1234、B8K2P6），必须含数字（sanitize 里校验）
+    private static let alnumGroup = "(?<![0-9A-Za-z])([A-Za-z][0-9A-Za-z]{3,9})(?![0-9A-Za-z])"
+    private static let codeWord = "(?:取件码|取货码|提货码|提取码|领取码|开柜码|取件号|取货号|提货号|取件密码|开柜密码)"
 
     private static let codeRes: [NSRegularExpression] = {
         let pats = [
-            "(?:取件码|取货码|提货码|提取码|领取码|取件号|取货号|提货号)[^0-9A-Za-z]{0,8}(" + codeGroup + ")",
+            // 1~3. 明确「取件码」上下文：连字符码 / 纯数字 / 字母数字
+            codeWord + "[^0-9A-Za-z]{0,8}(" + codeGroup + ")",
+            codeWord + "[^0-9A-Za-z]{0,8}" + digitGroup,
+            codeWord + "[^0-9A-Za-z]{0,8}" + alnumGroup,
+            // 4~5. 「凭/用 X 取件」上下文
             "[凭用]\\s*(" + codeGroup + ")",
-            "(" + codeGroup + ")"
+            "[凭用]\\s*" + digitGroup + "(?=[^0-9]{0,6}(?:取件|取货|开柜|领取|提货))",
+            // 6. 快递柜「密码/口令」上下文（丰巢等）
+            "(?:密码|口令)[^0-9A-Za-z]{0,6}" + digitGroup,
+            // 7. 兜底：任意连字符码（sanitize 里收紧，防日期/电话片段误报）
+            "(?<![0-9-])(" + codeGroup + ")(?![0-9-])"
         ]
         return pats.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     }()
@@ -81,19 +94,20 @@ enum Parser {
     // MARK: 提取取件码
 
     private static func extractCode(_ text: String) -> String? {
-        for re in codeRes {
+        for (i, re) in codeRes.enumerated() {
+            let isBare = (i == codeRes.count - 1)   // 最后一条是无上下文兜底
             let ns = text as NSString
             let matches = re.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
             for m in matches where m.numberOfRanges > 1 {
                 let r = m.range(at: 1)
                 if r.location == NSNotFound { continue }
-                if let ok = sanitizeCode(ns.substring(with: r)) { return ok }
+                if let ok = sanitizeCode(ns.substring(with: r), bare: isBare) { return ok }
             }
         }
         return nil
     }
 
-    private static func sanitizeCode(_ s: String) -> String? {
+    private static func sanitizeCode(_ s: String, bare: Bool = false) -> String? {
         var c = s.trimmingCharacters(in: .whitespacesAndNewlines)
         c = c.replacingOccurrences(of: " ", with: "")
         c = c.trimmingCharacters(in: CharacterSet(charactersIn: "-—"))
@@ -102,6 +116,12 @@ enum Parser {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         guard c.rangeOfCharacter(from: allowed.inverted) == nil else { return nil }
         if c.count == 11 && c.allSatisfy({ $0.isNumber }) { return nil } // 手机号
+        if bare {
+            // 无上下文兜底收紧：两段且像日期（12-31）/金额的不要
+            let seg = c.split(separator: "-").compactMap { Int($0) }
+            if seg.count == 2, seg[0] <= 12, seg[1] <= 31 { return nil }
+            if seg.count >= 2, seg.allSatisfy({ $0 <= 31 }), seg[0] <= 12 { return nil }
+        }
         return c.uppercased()
     }
 
@@ -148,5 +168,27 @@ enum Parser {
             v = String(v.dropLast(t.count))
         }
         return v.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: 验证码
+
+    private static let verifyRes: [NSRegularExpression] = {
+        let pats = [
+            "(?:验证码|校验码|动态码|短信码|确认码|安全码)[^0-9]{0,10}(?<![0-9])([0-9]{4,8})(?![0-9])",
+            "(?<![0-9])([0-9]{4,8})(?![0-9])[^0-9]{0,10}(?:验证码|校验码|动态码)"
+        ]
+        return pats.compactMap { try? NSRegularExpression(pattern: $0, options: []) }
+    }()
+
+    /// 识别短信验证码；取件短信不算验证码。只返回码本身，不存全文。
+    static func verificationCode(_ raw: String, sender: String) -> String? {
+        let text = normalize(raw)
+        guard text.contains("验证码") || text.contains("校验码") || text.contains("动态码")
+                || text.contains("短信码") || text.contains("确认码") else { return nil }
+        if text.contains("取件码") || text.contains("取货码") { return nil }
+        for re in verifyRes {
+            if let v = firstGroup(re, text), v.count >= 4, v.count <= 8 { return v }
+        }
+        return nil
     }
 }

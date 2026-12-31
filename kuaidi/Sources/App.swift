@@ -29,8 +29,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         Notifier.registerCategory()
 
         LiveActivityController.shared.restore()
-        // 清掉以前版本可能叠出来的重复实时活动
-        LiveActivityController.shared.endAll()
+        // 只清重复的实时活动，保留正在显示的那个（不要一打开 App 岛就没了）
+        LiveActivityController.shared.dedupe()
 
         if let item = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem {
             DeepLink.pendingAction = item.type
@@ -47,6 +47,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                didReceive response: UNNotificationResponse,
                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if let code = response.notification.request.content.userInfo["code"] as? String {
+            UIPasteboard.general.string = code
+        }
         if let pid = response.notification.request.content.userInfo["pid"] as? String {
             DeepLink.pendingID = pid
             NotificationCenter.default.post(name: .kdOpenPackage, object: pid)
@@ -219,21 +222,21 @@ struct ContentView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(store.active.count)")
                     .font(.system(size: 46, weight: .heavy, design: .rounded))
-                    .foregroundColor(KD.text)
+                    .foregroundColor(.white)
                     .monospacedDigit()
                 Text("件待取")
                     .font(.system(size: 13))
-                    .foregroundColor(KD.sub)
+                    .foregroundColor(.white.opacity(0.85))
                 Spacer()
                 if staleCount > 0 {
                     Text("\(staleCount) 件滞留")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(KD.warn)
+                        .foregroundColor(.white)
                         .padding(.horizontal, 9).padding(.vertical, 4)
-                        .background(Capsule().fill(KD.warn.opacity(0.12)))
+                        .background(Capsule().fill(Color.orange.opacity(0.9)))
                 }
             }
-            Rectangle().fill(KD.hair).frame(height: 1).padding(.vertical, 12)
+            Rectangle().fill(Color.white.opacity(0.25)).frame(height: 1).padding(.vertical, 12)
             HStack(spacing: 0) {
                 stat("驿站", "\(siteCount)")
                 stat("平均停留", avgStay)
@@ -241,16 +244,22 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(KD.card))
-        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [Color(red: 0.04, green: 0.42, blue: 0.95),
+                             Color(red: 0.35, green: 0.25, blue: 0.90)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+        )
+        .shadow(color: Color.blue.opacity(0.25), radius: 10, y: 4)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
 
     private func stat(_ k: String, _ v: String) -> some View {
         VStack(spacing: 3) {
-            Text(v).font(.system(size: 17, weight: .bold)).foregroundColor(KD.text)
-            Text(k).font(.system(size: 10)).foregroundColor(KD.sub)
+            Text(v).font(.system(size: 17, weight: .bold)).foregroundColor(.white)
+            Text(k).font(.system(size: 10)).foregroundColor(.white.opacity(0.8))
         }
         .frame(maxWidth: .infinity)
     }
@@ -626,6 +635,18 @@ struct ContentView: View {
         }
         for (p, stage) in store.runReminders() where p.ageHours < 168 {
             Notifier.reminder(p, stage: stage)
+        }
+
+        // 验证码：15 分钟内最新一条，去重后通知（守护进程可能已发过）
+        if KDSettings.code {
+            for m in res.messages where now.timeIntervalSince(m.date) < 900 {
+                if let code = Parser.verificationCode(m.text, sender: m.sender) {
+                    if KDSettings.claimVerificationCode(code, at: m.date) {
+                        Notifier.verificationCode(code)
+                    }
+                    break
+                }
+            }
         }
 
         let df = DateFormatter()

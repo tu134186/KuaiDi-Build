@@ -14,8 +14,13 @@
 	<string>mobile</string>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>WatchPaths</key>
+	<array>
+		<string>/var/mobile/Library/SMS/sms.db-wal</string>
+		<string>/var/mobile/Library/SMS/sms.db</string>
+	</array>
 	<key>StartInterval</key>
-	<integer>8</integer>
+	<integer>300</integer>
 	<key>Nice</key>
 	<integer>10</integer>
 	<key>ProcessType</key>

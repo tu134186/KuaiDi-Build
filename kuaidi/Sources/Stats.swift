@@ -7,9 +7,8 @@ struct StatsView: View {
     private var monthPicked: Int {
         let cal = Calendar.current
         let now = Date()
-        return store.items.filter { p in
-            guard p.done, let d = p.doneAt else { return false }
-            return cal.isDate(d, equalTo: now, toGranularity: .month)
+        return store.pickRecords.filter {
+            cal.isDate($0.doneAt, equalTo: now, toGranularity: .month)
         }.count
     }
 
@@ -24,9 +23,9 @@ struct StatsView: View {
     }
 
     private var avgWaitHours: Double {
-        let picked = store.items.filter { $0.done && $0.doneAt != nil }
+        let picked = store.pickRecords.filter { $0.doneAt > $0.arrived }
         guard !picked.isEmpty else { return 0 }
-        let total = picked.reduce(0.0) { $0 + ($1.doneAt ?? $1.arrivedAt).timeIntervalSince($1.arrivedAt) }
+        let total = picked.reduce(0.0) { $0 + $1.doneAt.timeIntervalSince($1.arrived) }
         return total / Double(picked.count) / 3600
     }
 
@@ -42,7 +41,7 @@ struct StatsView: View {
                 }
                 Section("历史") {
                     stat("本月已取", "\(monthPicked) 件")
-                    stat("累计已取", "\(store.picked.count) 件")
+                    stat("累计已取", "\(store.pickRecords.count) 件")
                     stat("平均存放", String(format: "%.1f 小时", avgWaitHours))
                 }
                 if !byCarrier.isEmpty {

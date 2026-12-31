@@ -26,6 +26,18 @@ final class Store: ObservableObject {
     /// 归档历史（用于取件报告）——删掉的不算
     var history: [Resolved] { resolved.values.filter { $0.deleted != true } }
 
+    /// 已取记录（主列表 + 归档按 id 去重，同一件只算一次）——报告与统计共用
+    var pickRecords: [(id: String, code: String, site: String, carrier: String, arrived: Date, doneAt: Date)] {
+        var map: [String: (id: String, code: String, site: String, carrier: String, arrived: Date, doneAt: Date)] = [:]
+        for r in history where r.done {
+            map[r.id] = (r.id, r.code, r.site, r.carrier, r.arrivedAt, r.resolvedAt)
+        }
+        for p in items where p.done && !p.ignored {   // 主列表优先（doneAt 更准）
+            map[p.id] = (p.id, p.code, p.site, p.carrier, p.arrivedAt, p.doneAt ?? p.arrivedAt)
+        }
+        return Array(map.values)
+    }
+
     var ignored: [Package] {
         items.filter { $0.ignored && !$0.done }
              .sorted { $0.arrivedAt > $1.arrivedAt }
@@ -34,6 +46,7 @@ final class Store: ObservableObject {
     /// 从共享文件重新读取（守护进程可能刚写过）
     func reload() {
         resolved = SharedStore.readResolved()
+        if pruneResolved(&resolved) > 0 { SharedStore.writeResolved(resolved) }
         items = SharedStore.read()
         // 主列表里如果被别的进程写回了旧状态，按归档纠正
         if applyResolved(&items, resolved) > 0 { SharedStore.write(items) }
@@ -136,6 +149,7 @@ final class Store: ObservableObject {
 
     /// 清理：已取 / 已忽略的件在列表里最多留 30 天，清走时写进归档，防止短信重新导入
     func prune() {
+        if pruneResolved(&resolved) > 0 { SharedStore.writeResolved(resolved) }
         let now = Date()
         var keep: [Package] = []
         var changed = false

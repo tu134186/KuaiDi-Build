@@ -59,6 +59,66 @@ extension View {
     }
 }
 
+// MARK: - 承运商品牌色
+
+func carrierColor(_ carrier: String) -> Color {
+    switch carrier {
+    case "中通": return Color(red: 0.85, green: 0.16, blue: 0.16)   // 红
+    case "圆通": return Color(red: 0.45, green: 0.20, blue: 0.65)   // 紫
+    case "申通": return Color(red: 0.90, green: 0.45, blue: 0.05)   // 橙
+    case "韵达": return Color(red: 0.85, green: 0.65, blue: 0.05)   // 黄
+    case "顺丰": return Color(red: 0.12, green: 0.12, blue: 0.14)   // 黑
+    case "京东": return Color(red: 0.85, green: 0.10, blue: 0.12)   // 京东红
+    case "菜鸟": return Color(red: 0.05, green: 0.45, blue: 0.95)   // 蓝
+    case "丰巢": return Color(red: 0.00, green: 0.65, blue: 0.45)   // 青绿
+    case "极兔": return Color(red: 0.95, green: 0.30, blue: 0.25)
+    case "邮政", "EMS": return Color(red: 0.00, green: 0.50, blue: 0.30)
+    case "德邦": return Color(red: 0.00, green: 0.35, blue: 0.65)
+    case "拼多多", "多多买菜": return Color(red: 0.90, green: 0.15, blue: 0.20)
+    case "天猫", "淘宝": return Color(red: 0.95, green: 0.35, blue: 0.05)
+    case "美团": return Color(red: 0.95, green: 0.75, blue: 0.00)
+    case "盒马": return Color(red: 0.05, green: 0.55, blue: 0.85)
+    default: return KD.accent
+    }
+}
+
+/// 承运商胶囊：首字圆形图标 + 品牌色
+struct CarrierBadge: View {
+    let carrier: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(String(carrier.prefix(1)))
+                .font(.system(size: 8, weight: .heavy))
+                .foregroundColor(.white)
+                .frame(width: 14, height: 14)
+                .background(Circle().fill(carrierColor(carrier)))
+            Text(carrier)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundColor(carrierColor(carrier))
+        }
+        .padding(.horizontal, 6).padding(.vertical, 2.5)
+        .background(Capsule().fill(carrierColor(carrier).opacity(0.12)))
+    }
+}
+
+/// 停留时长进度条：72 小时满格，绿→黄→红
+struct StayProgress: View {
+    let arrivedAt: Date
+    var body: some View {
+        let h = max(0, Date().timeIntervalSince(arrivedAt) / 3600)
+        let frac = min(1.0, h / 72.0)
+        let tint: Color = h < 24 ? KD.good : (h < 48 ? KD.warn : KD.danger)
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(KD.hair)
+                Capsule().fill(tint)
+                    .frame(width: max(4, geo.size.width * CGFloat(frac)))
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
 // MARK: - 触觉
 
 enum Haptic {

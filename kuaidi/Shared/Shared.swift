@@ -25,7 +25,7 @@ struct Package: Codable, Identifiable, Equatable {
         self.doneAt = nil
         self.ignored = false
         self.source = source
-        self.raw = raw
+        self.raw = String(raw.prefix(300))  // 隐私：原文只留前 300 字
         self.reminded = nil
         self.id = Package.makeID(code: code, site: site)
     }
@@ -106,7 +106,7 @@ enum SharedStore {
         let fm = FileManager.default
         if fm.fileExists(atPath: dirPath) { return filePath }
         if (try? fm.createDirectory(atPath: dirPath, withIntermediateDirectories: true,
-                                    attributes: [.posixPermissions: 0o777])) != nil {
+                                    attributes: [.posixPermissions: 0o700])) != nil {
             return filePath
         }
         return fallbackPath
@@ -125,7 +125,7 @@ enum SharedStore {
             let dir = (path as NSString).deletingLastPathComponent
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o666],
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600],
                                                    ofItemAtPath: path)
         }
     }
@@ -166,7 +166,7 @@ enum SharedStore {
             let dir = (path as NSString).deletingLastPathComponent
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o666],
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600],
                                                    ofItemAtPath: path)
         }
     }
@@ -216,24 +216,39 @@ func mergePackages(into items: inout [Package], from incoming: [Package],
     for p in incoming {
         if let idx = items.firstIndex(where: { $0.id == p.id }) {
             let old = items[idx]
+            // 同驿站同码的新件：旧件已处理、新短信晚到 48 小时以上 → 当新件重新待取
+            if (old.done || old.ignored),
+               p.arrivedAt.timeIntervalSince(old.arrivedAt) > 48 * 3600,
+               resolved[p.id].map({ !resolvedBlocks($0, incomingArrivedAt: p.arrivedAt) }) ?? true {
+                items[idx].done = false
+                items[idx].ignored = false
+                items[idx].doneAt = nil
+                items[idx].reminded = nil
+                items[idx].arrivedAt = p.arrivedAt
+                items[idx].carrier = p.carrier.isEmpty ? old.carrier : p.carrier
+                if !p.raw.isEmpty { items[idx].raw = String(p.raw.prefix(300)) }
+                fresh.append(items[idx])
+                added += 1
+                continue
+            }
             if old.done || old.ignored {
                 items[idx].site = p.site.isEmpty ? old.site : p.site
-                if !p.raw.isEmpty { items[idx].raw = p.raw }
+                if !p.raw.isEmpty { items[idx].raw = String(p.raw.prefix(300)) }
             } else {
                 items[idx].code = p.code
                 items[idx].carrier = p.carrier.isEmpty ? old.carrier : p.carrier
                 items[idx].site = p.site.isEmpty ? old.site : p.site
                 items[idx].arrivedAt = min(old.arrivedAt, p.arrivedAt)
-                if !p.raw.isEmpty { items[idx].raw = p.raw }
+                if !p.raw.isEmpty { items[idx].raw = String(p.raw.prefix(300)) }
             }
-            if let r = resolved[p.id] {            // 归档优先
+            if let r = resolved[p.id], resolvedBlocks(r, incomingArrivedAt: p.arrivedAt) {  // 归档优先（旧短信）
                 items[idx].done = r.done
                 items[idx].ignored = r.ignored
                 if !r.done { items[idx].doneAt = nil }
             }
             updated += 1
-        } else if resolved[p.id] != nil {
-            continue                               // 处理过的件：不再复活
+        } else if let r = resolved[p.id], resolvedBlocks(r, incomingArrivedAt: p.arrivedAt) {
+            continue                               // 处理过的旧件：不再复活；同码新件（短信晚 48h+）正常导入
         } else {
             items.append(p)
             fresh.append(p)
@@ -243,13 +258,29 @@ func mergePackages(into items: inout [Package], from incoming: [Package],
     return (added, updated, fresh)
 }
 
+/// 归档过期：超过 90 天自动清除（短信只扫 30 天，90 天后旧短信不会再被扫到；
+/// 同时让驿站循环复用的取件码在几个月后能正常出现）
+func pruneResolved(_ map: inout [String: Resolved], now: Date = Date()) -> Int {
+    let before = map.count
+    map = map.filter { now.timeIntervalSince($0.value.resolvedAt) < 90 * 86400 }
+    return before - map.count
+}
+
+/// 这条归档是否还「管得住」一件新扫到的快递：
+/// 短信日期在处理时间之前（旧短信重扫）→ 管，防复活；
+/// 短信日期比处理时间晚 48 小时以上（同驿站同码的新件）→ 不管，正常出现。
+func resolvedBlocks(_ r: Resolved, incomingArrivedAt: Date) -> Bool {
+    incomingArrivedAt.timeIntervalSince(r.resolvedAt) < 48 * 3600
+}
+
 /// 把归档状态套回主列表（修掉被别的进程写回去的旧状态）
 @discardableResult
 func applyResolved(_ items: inout [Package], _ resolved: [String: Resolved]) -> Int {
     guard !resolved.isEmpty else { return 0 }
     var fixed = 0
     for i in items.indices {
-        guard let r = resolved[items[i].id] else { continue }
+        guard let r = resolved[items[i].id],
+              resolvedBlocks(r, incomingArrivedAt: items[i].arrivedAt) else { continue }
         let changed = items[i].done != r.done || items[i].ignored != r.ignored
             || (r.done && items[i].doneAt == nil)
         if changed {

@@ -30,16 +30,11 @@ struct ReportView: View {
     // MARK: 数据
 
     private var picks: [Pick] {
-        var out: [Pick] = []
-        for p in store.items where p.done && !p.ignored {
-            out.append(Pick(code: p.code, site: p.site, carrier: p.carrier,
-                            arrived: p.arrivedAt, doneAt: p.doneAt ?? p.arrivedAt))
+        // 主列表与归档按 id 去重（同一件两边都有，只算一次）
+        store.pickRecords.map {
+            Pick(code: $0.code, site: $0.site, carrier: $0.carrier,
+                 arrived: $0.arrived, doneAt: $0.doneAt)
         }
-        for r in store.history where r.done {
-            out.append(Pick(code: r.code, site: r.site, carrier: r.carrier,
-                            arrived: r.arrivedAt, doneAt: r.resolvedAt))
-        }
-        return out
     }
 
     private var total: Int { picks.count }

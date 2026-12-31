@@ -7,38 +7,45 @@ struct PackageRow: View {
     let p: Package
 
     var body: some View {
-        HStack(spacing: 11) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(p.isStale ? KD.warn : KD.accent)
-                .frame(width: 3, height: 34)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 11) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(p.isStale ? KD.warn : carrierColor(p.carrier))
+                    .frame(width: 3, height: 38)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(p.code)
-                    .font(.system(size: 26, weight: .heavy, design: .rounded))
-                    .foregroundColor(KD.text)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                HStack(spacing: 6) {
-                    Text(p.isStale ? "滞留" : p.carrier)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(p.isStale ? KD.warn : KD.chipTxt)
-                        .padding(.horizontal, 6).padding(.vertical, 2.5)
-                        .background(Capsule().fill(p.isStale ? KD.warn.opacity(0.12) : KD.chip))
-                    Text(p.site)
-                        .font(.system(size: 11))
-                        .foregroundColor(KD.sub)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.code)
+                        .font(.system(size: 26, weight: .heavy, design: .rounded))
+                        .foregroundColor(KD.text)
+                        .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    HStack(spacing: 6) {
+                        if p.isStale {
+                            Text("滞留")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 2.5)
+                                .background(Capsule().fill(KD.warn))
+                        }
+                        CarrierBadge(carrier: p.carrier)
+                        Text(p.site)
+                            .font(.system(size: 11))
+                            .foregroundColor(KD.sub)
+                            .lineLimit(1)
+                    }
                 }
+                Spacer(minLength: 4)
+                Text(kdStay(p.arrivedAt))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(p.isStale ? KD.warn : KD.sub)
+                    .monospacedDigit()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(KD.dim)
             }
-            Spacer(minLength: 4)
-            Text(kdStay(p.arrivedAt))
-                .font(.system(size: 10.5))
-                .foregroundColor(KD.sub)
-                .monospacedDigit()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(KD.dim)
+            StayProgress(arrivedAt: p.arrivedAt)
+                .padding(.leading, 14)
         }
         .contentShape(Rectangle())
     }
@@ -692,9 +699,16 @@ struct ShareCardView: View {
 
 struct SettingsView: View {
     @Environment(\.presentationMode) private var pm
+
+    private var appVersionText: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v)（build \(b)）"
+    }
     @State private var voice = KDSettings.voice
     @State private var live = KDSettings.live
     @State private var haptic = KDSettings.haptic
+    @State private var code = KDSettings.code
     @State private var showClear = false
 
     var body: some View {
@@ -716,6 +730,8 @@ struct SettingsView: View {
                             }
                         Toggle("震动反馈", isOn: $haptic)
                             .onChange(of: haptic) { v in KDSettings.haptic = v }
+                        Toggle("验证码识别通知", isOn: $code)
+                            .onChange(of: code) { v in KDSettings.code = v }
                     }
 
                     Section("灵动岛") {
@@ -757,7 +773,7 @@ struct SettingsView: View {
                         HStack {
                             Text("版本")
                             Spacer()
-                            Text("3.0（build 20）").foregroundColor(KD.sub)
+                            Text(appVersionText).foregroundColor(KD.sub)
                         }
                         HStack {
                             Text("数据目录")

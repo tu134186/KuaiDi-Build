@@ -31,11 +31,11 @@ enum SMSReader {
         var workDir = SharedStore.dirPath + "/work"
         try? fm.removeItem(atPath: workDir)
         if (try? fm.createDirectory(atPath: workDir, withIntermediateDirectories: true,
-                                    attributes: [.posixPermissions: 0o777])) == nil {
+                                    attributes: [.posixPermissions: 0o700])) == nil {
             workDir = "/var/tmp/kuaidi_work"
             try? fm.removeItem(atPath: workDir)
             if (try? fm.createDirectory(atPath: workDir, withIntermediateDirectories: true,
-                                        attributes: [.posixPermissions: 0o777])) == nil {
+                                        attributes: [.posixPermissions: 0o700])) == nil {
                 workDir = NSTemporaryDirectory() + "/work"
                 try? fm.removeItem(atPath: workDir)
                 if (try? fm.createDirectory(atPath: workDir, withIntermediateDirectories: true)) == nil {
@@ -44,6 +44,9 @@ enum SMSReader {
                 }
             }
         }
+
+        // 隐私：整库副本用完必删（所有退出路径都走这里）
+        defer { try? fm.removeItem(atPath: workDir) }
 
         for suffix in ["", "-wal", "-shm"] {
             let src = sourcePath + suffix

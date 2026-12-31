@@ -48,6 +48,17 @@ final class LiveActivityController {
         act = nil
     }
 
+    /// 只清重复活动、保留一个（App 启动用，不要无条件全结束）
+    func dedupe() {
+        guard #available(iOS 16.1, *) else { return }
+        let all = Activity<KDLiveAttributes>.activities
+        guard let first = all.first else { return }
+        act = first
+        for a in all.dropFirst() {
+            Task { await a.end(dismissalPolicy: .immediate) }
+        }
+    }
+
     /// 手动重新挂一次：先清空，再按当前待取状态重建
     func restart(count: Int, stale: Int, code: String, site: String, arrivedAt: Date) {
         guard #available(iOS 16.1, *) else { return }
